@@ -1,0 +1,32 @@
+@font-face { font-family: Finger; src: url(fonts/patrick-hand.woff2) format("woff2"); }
+
+/* road dust on dark glass, and what a finger leaves in it */
+:root { --dust: #cbbb9f; --bare: #14181b; --glass: rgba(20, 24, 27, .78); --pale: #f3ecdd; font-size: clamp(11px, 1.48vh, 32px); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: transparent; overflow: hidden; }
+body { font-family: Finger, "Segoe UI", "Noto Sans", system-ui, sans-serif; color: var(--pale); user-select: none; }
+
+#pad { position: absolute; inset: 0; display: none; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%2314181b' stroke-width='4' opacity='.55'/%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3C/svg%3E") 14 14, crosshair; }
+.draw #pad { display: block; }
+.down #pad { cursor: none; }
+
+#bar { position: absolute; left: 50%; bottom: 3.4vh; display: flex; align-items: center; gap: .5rem; padding: .5rem .6rem .5rem 1.4rem; border-radius: 1.1rem; background: var(--glass); white-space: nowrap;
+  transform: translate(-50%, 1.4rem); opacity: 0; pointer-events: none; transition: opacity .22s, transform .3s cubic-bezier(.2, .9, .3, 1); }
+.draw #bar { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.busy #bar { opacity: .5; } .draw #bar:hover { opacity: 1; }
+.down #bar { pointer-events: none; }
+#word { font-size: 1.35rem; color: var(--dust); margin-right: .8rem; }
+button { display: flex; align-items: center; gap: .5rem; padding: .3rem .8rem .3rem .35rem; border: 0; border-radius: .8rem; background: none; color: inherit; font: inherit; font-size: 1.35rem; cursor: pointer; transition: background .15s; }
+button:hover { background: rgba(203, 187, 159, .2); }
+button:active { background: rgba(203, 187, 159, .34); }
+button:focus-visible { outline: .15rem solid var(--dust); outline-offset: .1rem; }
+kbd { min-width: 2rem; height: 2rem; padding: 0 .55rem; border-radius: .65rem; display: inline-flex; align-items: center; justify-content: center; background: var(--dust); color: var(--bare); font: 1.2rem Finger, "Segoe UI", system-ui, sans-serif; }
+kbd:empty { display: none; }
+
+#hints { position: absolute; right: 2.2rem; bottom: 4vh; display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; opacity: 0; transition: opacity .2s; }
+#hints.on { opacity: 1; }
+#hints div { display: flex; align-items: center; gap: .6rem; flex-direction: row-reverse; font-size: 1.25rem; padding: .2rem .25rem .2rem .9rem; border-radius: .8rem; background: var(--glass); }
+
+#toast { position: absolute; left: 50%; top: 9vh; max-width: 60vw; padding: .55rem 1.4rem .6rem; border-radius: 1.1rem; transform: translate(-50%, -1rem); background: var(--dust); color: var(--bare); font-size: 1.5rem; text-align: center; white-space: pre-line; opacity: 0; transition: opacity .2s, transform .3s; pointer-events: none; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #bar, #toast { transition: opacity .2s; } }
