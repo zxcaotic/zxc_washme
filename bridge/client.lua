@@ -12,7 +12,8 @@ function Bridge.notify(message, kind)
     return false
 end
 
--- Eye on the car (Config.Open.target). Every option has: name, icon, label, distance, can(car) and run(car).
+-- Eye on the car (Config.Open.target). Every option has: name, icon, label, distance, can(car, point) and run(car, point).
+-- point is the place on the car the player looks at; it picks the window. nil if your target script does not tell: then it is the nearest one.
 -- Another target script: hand them over to it here in the same way.
 function Bridge.target(options)
     local want = Config.Open.target or 'none'
@@ -21,7 +22,7 @@ function Bridge.target(options)
     local list = {}
     if use('ox_target') then
         for _, o in ipairs(options) do
-            list[#list + 1] = { name = o.name, icon = o.icon, label = o.label, distance = o.distance, bones = { 'windscreen_r', 'boot', 'bumper_r' }, canInteract = function(car) return o.can(car) end, onSelect = function(data) o.run(data.entity) end }
+            list[#list + 1] = { name = o.name, icon = o.icon, label = o.label, distance = o.distance, canInteract = function(car, _, point) return o.can(car, point) end, onSelect = function(data) o.run(data.entity, data.coords) end }
         end
         exports.ox_target:addGlobalVehicle(list)
     elseif use('qb-target') then

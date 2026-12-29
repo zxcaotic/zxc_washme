@@ -4,8 +4,8 @@ lua54 'yes'
 
 name 'zxc_washme'
 author 'zxcaotic'
-description 'Dust settles on the rear windows of dirty cars, and everybody can write in it with a finger until the car is washed'
-version '1.0.0'
+description 'Dust settles on all windows of dirty cars, and everybody can write in it with a finger until the car is washed'
+version '2.0.0'
 
 shared_scripts {
     'config.lua',

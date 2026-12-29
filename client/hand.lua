@@ -1,4 +1,4 @@
--- The person who writes. Seven steps from standing upright to lying on the boot, and in each the clip runs from the left to the right:
+-- The person who writes. Seven steps from standing upright to lying on the boot or the bonnet, and in each the clip runs from the left to the right:
 -- so step and time of the clip follow the finger, and the arm is pulled to the exact place. The clip keeps the turn of the hand, only the wrist is moved.
 -- Everybody does this for the writers around them, so it looks the same for all.
 Hand = {}
@@ -121,14 +121,21 @@ local function step(h, dt)
     local fix = (h.fix or none) + (h.at - b) * Kit.damp(3.0, dt) -- what is still missing goes into the next target
     local long = #fix
     h.fix = long > 0.06 and fix * (0.06 / long) or fix
-    -- the left hand lies on the lid of the boot, wherever that is on this car
+    -- the left hand lies on the lid of the boot or on the bonnet, wherever that is on this car, and beside a side window on the roof
     if Rest[h.step] then
         local q = between(Rest[h.step], h.side)
-        local lid = GetOffsetFromEntityInWorldCoords(ped, q(1), q(2), q(3))
-        if not h.lid or now - h.looked > 300 then
+        local deep, high, low = q(2), 0.32, 0.25
+        if w.win < 6 then
+            local _, v0 = Glass.box(w)
+            local top = Glass.point(w, 0.5, v0)
+            local edge = GetOffsetFromEntityGivenWorldCoords(ped, top.x, top.y, top.z)
+            deep, high, low = edge.y + 0.10, edge.z - q(3) + 0.25, q(3) - edge.z + 0.05
+        elseif w.win == 6 then high, low = 0.20, 0.25 end
+        local lid = GetOffsetFromEntityInWorldCoords(ped, q(1), deep, q(3))
+        if h.lid == nil or now - h.looked > 300 then
             h.looked = now
-            local hit = Kit.ray(lid + vector3(0.0, 0.0, 0.32), lid - vector3(0.0, 0.0, 0.25), 2, ped)
-            h.lid = hit and hit.z + 0.045 or false
+            local hit = Kit.ray(lid + vector3(0.0, 0.0, high), lid - vector3(0.0, 0.0, low), 2, ped)
+            h.lid = hit and hit.z - lid.z < 0.55 and hit.z + 0.045 or false
         end
         if h.lid then
             h.rest = h.rest and h.rest + (h.lid - h.rest) * Kit.damp(8.0, dt) or h.lid

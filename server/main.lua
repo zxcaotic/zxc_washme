@@ -1,11 +1,11 @@
--- Keeps what is written on which car. A client only sends lines of a finger; who may write, where and how much is decided here,
+-- Keeps what is written on which window of which car. A client only sends lines of a finger; who may write, where and how much is decided here,
 -- and a line goes only to the players who can see that car.
 local NAME = 'zxc_washme'
-local CAR, CLEAN, HAND = 'zxc_washme', 'zxc_washme_clean', 'zxc_washme_hand' -- state bags of a car, of a car with a wiped window, and of a player
+local CAR, CLEAN, HAND = 'zxc_washme', 'zxc_washme_clean', 'zxc_washme_hand' -- state bags of a car, of its wiped windows, and of a player
 local NEAR = 9.0 -- metres between a writer and the middle of the car, long trucks included
-local cars, byNet = {}, {}   -- id -> car, net id -> id
+local cars, byNet = {}, {}   -- id -> one window with a writing, net id -> window -> id. Two people can write on two windows of the same car
 local jobs = {}              -- player -> { id, clip, since, own = lines drawn in this visit }
-local garage = {}            -- plate and model -> { car, untilWhen }
+local garage = {}            -- plate and model -> { list = window -> writing, stop = until when }
 local last, buckets = {}, {} -- player -> when they finished, player -> tokens
 local counter, looping = 0, false
 
@@ -32,14 +32,24 @@ local function finite(v, limit) return type(v) == 'number' and v == v and math.a
 -- a place for the sheet as it came from a client, cleaned, or nil
 local function placed(p)
     if type(p) ~= 'table' or type(p[1]) ~= 'string' or not Shapes[p[1]] then return nil end
-    if not (finite(p[2], 1.0) and finite(p[3], 6.0) and finite(p[4], 3.0) and finite(p[5], 120.0)) then return nil end
+    if not (finite(p[2], 1.0) and finite(p[3], 6.0) and finite(p[4], 3.0) and finite(p[5], 180.0) and finite(p[6] or 0, 180.0) and finite(p[7] or 0, 180.0)) then return nil end
     local function r(v) return math.floor(v * 10000 + 0.5) / 10000 end
-    return { p[1], r(p[2]), r(p[3]), r(p[4]), r(p[5]) }
+    return { p[1], r(p[2]), r(p[3]), r(p[4]), r(p[5]), r(p[6] or 0), r(p[7] or 0) }
 end
 
 -- places an admin saved with /washmeadmin fit
-local fits = {}
-for model, place in pairs(json.decode(GetResourceKvpString('fits') or '{}') or {}) do fits[model] = placed(place) end
+local fits = {} -- model -> window -> place
+local function fit(model, win, place)
+    if not place then return end
+    fits[model] = fits[model] or {}
+    fits[model][tostring(win)] = place
+end
+for model, place in pairs(json.decode(GetResourceKvpString('fits') or '{}') or {}) do -- saved by version 1.0, which only knew rear windows
+    if type(place) == 'table' and type(place[1]) == 'string' and place[1]:match('^[lms]%d$') then fit(model, 7, placed(place)) end
+end
+for model, places in pairs(json.decode(GetResourceKvpString('fits2') or '{}') or {}) do
+    for win, place in pairs(places) do fit(model, win, placed(place)) end
+end
 GlobalState.zxc_washme_fits = fits
 
 local function key(car) return ('%s|%d'):format(car.plate, car.model) end
@@ -65,17 +75,29 @@ local function release(src)
     return car, job
 end
 
+-- which writings a car carries, for everybody who sees it
+local function publish(ent, net)
+    local list = {}
+    for win, id in pairs(byNet[net] or {}) do list[#list + 1] = { id = id, win = win, place = cars[id].place } end
+    Entity(ent).state:set(CAR, list[1] and list or false, true)
+end
+
 -- the writing is gone for good. ghost = the car itself is gone too
 local function forget(car, why, ghost)
     if not cars[car.id] then return end
     cars[car.id] = nil
-    if byNet[car.net] == car.id then byNet[car.net] = nil end
+    local mine = byNet[car.net]
+    if mine and mine[car.win] == car.id then mine[car.win] = nil; if not next(mine) then byNet[car.net] = nil end end
     if car.writer then local src = car.writer; release(src); ended(src, why) end
-    if not ghost and DoesEntityExist(car.ent) then Entity(car.ent).state:set(CAR, false, true) end
+    if not ghost and DoesEntityExist(car.ent) then publish(car.ent, car.net) end
 end
 
 local function parked(car) -- the car left the world: keep the writing for when it comes out of the garage
-    if Config.Garage.keep and car.lines[1] and car.plate ~= '' then garage[key(car)] = { car = car, stop = os.time() + Config.Garage.hours * 3600 } end
+    if Config.Garage.keep and car.lines[1] and car.plate ~= '' then
+        local name = key(car)
+        garage[name] = garage[name] or { list = {} }
+        garage[name].list[car.win], garage[name].stop = car, os.time() + Config.Garage.hours * 3600
+    end
     forget(car, 'why_washed', true)
 end
 
@@ -102,13 +124,15 @@ local function put(car, ent, net)
     counter = counter + 1
     car.id, car.ent, car.net, car.viewers, car.writer, car.rev = counter, ent, net, {}, nil, 0
     car.top = GetVehicleDirtLevel(ent)
-    cars[car.id], byNet[net] = car, car.id
-    Entity(ent).state:set(CAR, { id = car.id, place = car.place }, true)
+    byNet[net] = byNet[net] or {}
+    cars[car.id], byNet[net][car.win] = car, car.id
+    publish(ent, net)
     watch()
     return car
 end
 
-local function at(net) return cars[byNet[net] or 0] end
+local function at(net, win) return cars[(byNet[net] or {})[win] or 0] end
+local function clean(ent) return tonumber(Entity(ent).state[CLEAN]) or 0 end
 
 local function points(car)
     local n = 0
@@ -117,33 +141,33 @@ local function points(car)
 end
 
 -- why this player may not do it now, or nil and the car
-local function check(src, net, clip)
-    if math.type(net) ~= 'integer' or (clip ~= 'write' and clip ~= 'wipe') then return 'why_failed' end
+local function check(src, net, clip, win)
+    if math.type(net) ~= 'integer' or math.type(win) ~= 'integer' or win < 0 or win > 7 or (clip ~= 'write' and clip ~= 'wipe') then return 'why_failed' end
     local ent, ped = NetworkGetEntityFromNetworkId(net), GetPlayerPed(src)
     if ent == 0 or ped == 0 or not DoesEntityExist(ent) or GetEntityType(ent) ~= 2 then return 'why_failed' end
     if jobs[src] or not Bridge.canUse(src) then return 'why_failed' end
     if #(GetEntityCoords(ped) - GetEntityCoords(ent)) > NEAR or GetPlayerRoutingBucket(src) ~= GetEntityRoutingBucket(ent) then return 'why_none' end
     if GetVehiclePedIsIn(ped, false) ~= 0 then return 'why_failed' end
     if #GetEntityVelocity(ent) > 0.8 then return 'why_moving' end
-    local car = at(net)
+    local car = at(net, win)
     if car and car.writer then return 'why_busy' end
     if clip == 'wipe' then
         if not Config.Wipe.on then return 'why_bare' end
-        if not car and (not Config.Dirt.dust or GetVehicleDirtLevel(ent) < Config.Dirt.dust - 1.0 or Entity(ent).state[CLEAN]) then return 'why_bare' end
+        if not car and (not Config.Dirt.dust or GetVehicleDirtLevel(ent) < Config.Dirt.dust - 1.0 or clean(ent) & (1 << win) ~= 0) then return 'why_bare' end
         return nil, ent
     end
     if blocked[GetEntityModel(ent) & 0xFFFFFFFF] then return 'why_blocked' end
     if last[src] and GetGameTimer() - last[src] < Config.Drawing.pause * 1000 then return 'why_pause' end
-    if not car and (GetVehicleDirtLevel(ent) < Config.Dirt.write - 1.0 or Entity(ent).state[CLEAN]) then return 'why_clean' end -- the server only knows whole numbers
+    if not car and (GetVehicleDirtLevel(ent) < Config.Dirt.write - 1.0 or clean(ent) & (1 << win) ~= 0) then return 'why_clean' end -- the server only knows whole numbers
     return nil, ent
 end
 
-RegisterNetEvent(NAME .. ':begin', function(net, clip, own)
+RegisterNetEvent(NAME .. ':begin', function(net, clip, win, own)
     local src = source
     if not pace(src, 'begin', 4, 1.0) then return end
-    local why, ent = check(src, net, clip)
+    local why, ent = check(src, net, clip, win)
     if why then return TriggerClientEvent(NAME .. ':begun', src, net, nil, why) end
-    local car = at(net) or put({ model = GetEntityModel(ent), plate = GetVehicleNumberPlateText(ent) or '', place = placed(own), lines = {} }, ent, net)
+    local car = at(net, win) or put({ win = win, model = GetEntityModel(ent), plate = GetVehicleNumberPlateText(ent) or '', place = placed(own), lines = {} }, ent, net)
     car.writer = src
     jobs[src] = { id = car.id, clip = clip, since = GetGameTimer(), own = {} }
     Player(src).state:set(HAND, { id = car.id, clip = clip }, true)
@@ -208,11 +232,11 @@ RegisterNetEvent(NAME .. ':wiped', function()
     if not car or GetGameTimer() - job.since < Config.Wipe.seconds * 1000 - 200 then return end
     release(src)
     -- the window stays clean for a while, then the dust of the car settles on it again
-    local ent, net = car.ent, car.net
+    local ent, net, bit = car.ent, car.net, 1 << car.win
     if Config.Dirt.dust and Config.Wipe.clean > 0 then
-        Entity(ent).state:set(CLEAN, true, true)
+        Entity(ent).state:set(CLEAN, clean(ent) | bit, true)
         SetTimeout(math.floor(Config.Wipe.clean * 60000), function()
-            if DoesEntityExist(ent) and NetworkGetNetworkIdFromEntity(ent) == net then Entity(ent).state:set(CLEAN, false, true) end
+            if DoesEntityExist(ent) and NetworkGetNetworkIdFromEntity(ent) == net then Entity(ent).state:set(CLEAN, clean(ent) & ~bit, true) end
         end)
     end
     forget(car)
@@ -228,7 +252,7 @@ end)
 
 -- the garage ----------------------------------------------------------------------------------------------------------
 AddEventHandler('entityRemoved', function(ent)
-    for _, car in pairs(cars) do if car.ent == ent then return parked(car) end end
+    for _, car in pairs(cars) do if car.ent == ent then parked(car) end end
 end)
 AddEventHandler('entityCreated', function(ent)
     if not next(garage) or not DoesEntityExist(ent) or GetEntityType(ent) ~= 2 then return end
@@ -239,10 +263,10 @@ AddEventHandler('entityCreated', function(ent)
             local net = NetworkGetNetworkIdFromEntity(ent)
             local name = key({ plate = GetVehicleNumberPlateText(ent) or '', model = GetEntityModel(ent) })
             local kept = garage[name]
-            if at(net) then return end
+            if byNet[net] then return end
             if kept then
                 if os.time() > kept.stop then garage[name] = nil; return end
-                if GetVehicleDirtLevel(ent) > Config.Dirt.washed or Config.Dirt.write <= 0 then garage[name] = nil; put(kept.car, ent, net); return end
+                if GetVehicleDirtLevel(ent) > Config.Dirt.washed or Config.Dirt.write <= 0 then garage[name] = nil; for _, car in pairs(kept.list) do put(car, ent, net) end return end
             end
         end
     end)
@@ -263,6 +287,15 @@ local function nearest(src)
     end
     return best
 end
+-- takes the writings off a car, or off one window of it; how many there were
+local function wash(net, win)
+    local n = 0
+    for i = win or 0, win or 7 do
+        local car = at(net, i)
+        if car then n = n + 1; forget(car, 'why_washed') end
+    end
+    return n
+end
 local function answer(src, name, ...) if src == 0 then print(L(name, ...)) else say(src, name, ...) end end
 
 RegisterCommand(Config.Admin.command, function(src, words)
@@ -278,28 +311,31 @@ RegisterCommand(Config.Admin.command, function(src, words)
     elseif what == 'fit' then return TriggerClientEvent(NAME .. ':fit', src) end
     local car = nearest(src)
     if not car then return say(src, 'say_nothing') end
-    if what == 'clear' then forget(car, 'why_washed'); return say(src, 'say_cleared', 1) end
+    if what == 'clear' then return say(src, 'say_cleared', wash(car.net)) end
     local names, seen = {}, {}
-    for _, line in ipairs(car.lines) do
-        local text = ('%s (%d)'):format(line.name, line.by)
-        if not seen[text] then seen[text] = true; names[#names + 1] = text end
+    for win = 0, 7 do
+        local pane = at(car.net, win)
+        for _, line in ipairs(pane and pane.lines or {}) do
+            local text = ('%s (%d)'):format(line.name, line.by)
+            if not seen[text] then seen[text] = true; names[#names + 1] = text end
+        end
     end
     say(src, 'say_who', names[1] and table.concat(names, ', ') or '-')
 end, false)
 
-RegisterNetEvent(NAME .. ':fitted', function(model, place)
+RegisterNetEvent(NAME .. ':fitted', function(model, win, place)
     local src = source
     place = placed(place)
-    if not Bridge.isAdmin(src) or math.type(model) ~= 'integer' or not place then return end
-    fits[tostring(model & 0xFFFFFFFF)] = place
-    SetResourceKvp('fits', json.encode(fits))
+    if not Bridge.isAdmin(src) or math.type(model) ~= 'integer' or math.type(win) ~= 'integer' or win < 0 or win > 7 or not place then return end
+    fit(tostring(model & 0xFFFFFFFF), win, place)
+    SetResourceKvp('fits2', json.encode(fits))
     GlobalState.zxc_washme_fits = fits
     say(src, 'say_saved')
 end)
 
--- for other scripts: exports.zxc_washme:clear(netId) after your own car wash, exports.zxc_washme:has(netId)
-exports('clear', function(net) local car = at(net); if car then forget(car, 'why_washed') end return car ~= nil end)
-exports('has', function(net) return at(net) ~= nil end)
+-- for other scripts: exports.zxc_washme:clear(netId) after your own car wash, exports.zxc_washme:has(netId). Both take a window as a second value (0 to 7)
+exports('clear', function(net, win) return wash(net, win) > 0 end)
+exports('has', function(net, win) if win then return at(net, win) ~= nil end return byNet[net] ~= nil end)
 
 -- what an earlier run of this script left on the cars and players
 for _, ent in ipairs(GetAllVehicles()) do

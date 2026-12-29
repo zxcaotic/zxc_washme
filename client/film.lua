@@ -3,7 +3,7 @@
 Film = {}
 local RES, START = GetCurrentResourceName(), GetGameTimer()
 local LOW, STEPS = 35, 91 -- data/film_*.txt: one letter for every pixel, from # (no dust) to ~ (most)
-local WIDE, HIGH = 1088, 640 -- film_w.txt: one big picture, the ones for whole windows are cut out of its middle
+local WIDE, HIGH = 1344, 864 -- film_w.txt: one big picture, the ones for whole windows are cut out of its middle
 local BUDGET = 6000 -- pixels looked at in one frame, about half a millisecond
 local SIDE = 4.0 -- pixels beside a finger that change too
 local floor, sqrt, byte = math.floor, math.sqrt, string.byte

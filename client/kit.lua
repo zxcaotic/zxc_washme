@@ -29,11 +29,11 @@ function Kit.dict(name)
     return wait(function() return HasAnimDictLoaded(name) end)
 end
 
--- first thing between two points: hit point, normal
+-- first thing between two points: hit point, normal, what it is
 function Kit.ray(a, b, flags, ignore)
     local handle = StartExpensiveSynchronousShapeTestLosProbe(a.x, a.y, a.z, b.x, b.y, b.z, flags or 1 + 16, ignore or 0, 4)
-    local _, hit, at, normal = GetShapeTestResult(handle)
-    if hit == 1 or hit == true then return at, normal end
+    local _, hit, at, normal, what = GetShapeTestResult(handle)
+    if hit == 1 or hit == true then return at, normal, what end
 end
 
 -- a player who is busy with something else cannot start
